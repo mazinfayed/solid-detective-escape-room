@@ -316,13 +316,13 @@ function finishRoom(doorN, doorBottom, lowest, topFrac, bottomFrac, pitch = 0.12
   fitCamera();
 }
 // رفوف بعدد n من الأشياء: يعيد المواضع
-function buildShelves(things, labelsOn) {
+function buildShelves(things, labelsOn, opt = {}) {
   const n = things.length;
   const wide = window.innerWidth / window.innerHeight >= 1.1;
   const cols = n === 8 && wide ? 4 : 3, rows = Math.ceil(n / cols);
   const totalW = cols * CELL_W + 0.3;
   const placed = [];
-  for (let r = 0; r < rows; r++) addShelf(0, (rows - 1 - r) * CELL_H, totalW);
+  if (opt.shelf !== false) for (let r = 0; r < rows; r++) addShelf(0, (rows - 1 - r) * CELL_H, totalW);
   things.forEach((t, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
@@ -382,70 +382,56 @@ function onFindTap(it, x, y) {
   }
 }
 
-/* ---------- الباب الثاني: طول وعرض وارتفاع ---------- */
-const DIM_NAME = { length: 'الطول', width: 'العرض', height: 'الارتفاع' };
-const DIM_HINT = {
-  length: 'الطول هو أطول بعد على الأرض.',
-  width: 'العرض هو أقصر بعد على الأرض.',
-  height: 'الارتفاع هو البعد الذي يمتد إلى الأعلى.',
-};
-const BOXES = [
-  { L: 2.0, W: 1.0, H: 1.5, ask: 'height' },
-  { L: 2.1, W: 1.0, H: 0.9, ask: 'length' },
-  { L: 1.7, W: 0.85, H: 1.2, ask: 'width' },
+/* ---------- الباب الثاني: أي شيء يشبه المجسم؟ ---------- */
+const THING_AS = { can: 'cylinder', gift: 'cube', icecream: 'cone', tissue: 'prism', drum: 'cylinder', globe: 'sphere', pyramid: 'pyramid', football: 'sphere' };
+const THING_NAME = { can: ['علبة الحفظ', 1], gift: ['علبة الهدية', 1], icecream: ['قمع الآيس كريم', 0], tissue: ['علبة المناديل', 1], drum: ['الطبل', 0], globe: ['الكرة الأرضية', 1], pyramid: ['أهرامات الجيزة', 1], football: ['كرة القدم', 1] };
+const LIKE = [
+  { solid: 'cylinder', opts: ['can', 'gift', 'icecream'] },
+  { solid: 'prism', opts: ['drum', 'tissue', 'globe'] },
+  { solid: 'cone', opts: ['pyramid', 'football', 'icecream'] },
 ];
-function arrowFor(dim, L, W, H) {
-  const g = new THREE.Group();
-  const m = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false });
-  const len = dim === 'length' ? L : dim === 'width' ? W : H;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len - 0.3, 12), m);
-  const h1 = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 16), m); h1.position.y = (len - 0.3) / 2 + 0.15;
-  const h2 = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 16).rotateX(Math.PI), m); h2.position.y = -(len - 0.3) / 2 - 0.15;
-  g.add(shaft, h1, h2);
-  for (const o of g.children) o.renderOrder = 10;
-  if (dim === 'length') { g.rotation.z = Math.PI / 2; g.position.set(0, 0.0, W / 2 + 0.3); }
-  else if (dim === 'width') { g.rotation.x = Math.PI / 2; g.position.set(L / 2 + 0.3, 0.0, 0); }
-  else { g.position.set(L / 2 + 0.3, H / 2, W / 2 + 0.3); }
-  return g;
-}
-function setupBox(i) {
-  const r = S.rounds[i];
-  if (S.solidG) stageG.remove(S.solidG);
-  const g = new THREE.Group();
-  const mesh = addEdges(new THREE.Mesh(new THREE.BoxGeometry(r.L, r.H, r.W), mat(0x8e5cf0, { roughness: 0.45 })));
-  mesh.position.y = r.H / 2; g.add(mesh);
-  const ar = arrowFor(r.ask, r.L, r.W, r.H); g.add(ar);
-  g.rotation.y = -0.75;
-  S.solidG = g; S.spinG = g;
-  stageG.add(g);
-}
 function stage2() {
-  const plank = boxM(3.4, 0.12, 1.5, 0xb9824a, -0.06); plank.position.z = -0.6; stageG.add(plank);
-  finishRoom(2, 2.25, -0.5, 0.12, 0.34, 0.38);
-  S = { kind: 'dims', rounds: shuffle(BOXES), idx: 0, drag: 'y', spinG: null };
-  startDimRound();
+  const plank = boxM(4.6, 0.12, 1.2, 0xb9824a, CELL_H + 0.15 - 0.06); plank.position.z = -0.75; stageG.add(plank);
+  S = { kind: 'like', rounds: shuffle(LIKE), idx: 0, items: [], solidG: null, spinG: null, autoSpin: true, drag: 'xy' };
+  addLikeRound();
+  finishRoom(2, CELL_H + 0.15 + 1.5 + 0.3, -0.75, 0.12, 0.24);
+  say2();
 }
-function startDimRound() {
-  setupBox(S.idx);
-  state.wrongInRound = 0;
-  $('counter').textContent = 'سؤال ' + num(S.idx + 1) + ' من ' + num(S.rounds.length);
-  say(S.idx === 0
-    ? 'للمجسم طول وعرض وارتفاع. الطول والعرض على الأرض، والارتفاع يمتد إلى الأعلى. أي بعد يبيّنه السهم الذهبي؟'
-    : 'أي بعد يبيّنه السهم الذهبي؟ اسحب المجسم لتراه من كل الجهات.');
-  setBtn(null);
-  setChoices([{ label: 'الطول', key: 'length' }, { label: 'العرض', key: 'width' }, { label: 'الارتفاع', key: 'height' }], onDimPick);
-}
-function onDimPick(key, b) {
+function addLikeRound() {
   const r = S.rounds[S.idx];
-  if (key === r.ask) {
-    b.classList.add('right'); lockChoices(); sfx.good();
+  for (const it of S.items) { stageG.remove(it.g); if (it.label) it.label.el.remove(); }
+  if (S.solidG) stageG.remove(S.solidG);
+  const things = shuffle(r.opts).map((id) => ({ id, name: THING_NAME[id][0], f: !!THING_NAME[id][1], right: THING_AS[id] === r.solid, as: THING_AS[id], obj: makeThing(id) }));
+  const { items } = buildShelves(things, true, { shelf: S.idx === 0 });
+  S.items = items;
+  const g = makeSolid(r.solid); g.scale.setScalar(0.85); g.position.set(0, CELL_H + 0.15, -0.7); g.rotation.set(0.1, 0.6, 0);
+  stageG.add(g); S.solidG = g; S.spinG = g; S.autoSpin = true;
+  state.wrongInRound = 0;
+}
+function say2() {
+  $('counter').textContent = 'سؤال ' + num(S.idx + 1) + ' من ' + num(S.rounds.length);
+  say('هذا مجسم. المس الشيء الذي يشبهه من الأشياء الثلاثة على الرف. اسحب المجسم لتراه من كل الجهات.');
+  setBtn(null); setChoices(null);
+}
+function onLikeTap(it, x, y) {
+  if (it.caught || S.roundDone) return;
+  const r = S.rounds[S.idx], target = SOLIDS[r.solid];
+  if (it.right) {
+    it.caught = true; S.roundDone = true;
+    setGlow(it.g, true); it.label.el.classList.add('found');
+    sfx.good(); pop(it.name + '!', x, y);
     const last = S.idx === S.rounds.length - 1;
-    say('أحسنت! هذا هو ' + DIM_NAME[key] + '. ' + DIM_HINT[key], 'good');
-    if (last) stageDone(); else setBtn('السؤال التالي', () => { S.idx++; startDimRound(); });
+    say('أحسنت! ' + it.name + ' ' + (it.f ? 'تشبه ' : 'يشبه ') + target.name + '.', 'good');
+    if (last) stageDone(); else setBtn('السؤال التالي', () => { S.idx++; S.roundDone = false; addLikeRound(); say2(); });
   } else {
-    wrong(); b.classList.add('wrong'); b.disabled = true;
-    say('ليس هذا. ' + DIM_HINT[r.ask] + ' حاول مرة أخرى.', 'bad');
-    if (state.wrongInRound >= 2) state.hints++;
+    wrong(); it.shake = 1;
+    pop('ليس هذا', x, y, true);
+    let t = it.name + ' ' + (it.f ? 'تشبه ' : 'يشبه ') + SOLIDS[it.as].name + '، وليس ' + target.name + '. جرّب شيئاً آخر.';
+    if (state.wrongInRound >= 2) {
+      const q = S.items.find((o) => o.right);
+      if (q) { q.hintUntil = performance.now() + 3500; state.hints++; t += ' تلميح: انظر إلى الشيء الذي يومض.'; }
+    }
+    say(t, 'bad');
   }
 }
 
@@ -666,6 +652,7 @@ function handleTap(x, y) {
   const it = hit.object.userData.item;
   if (S.kind === 'find') onFindTap(it, x, y);
   else if (S.kind === 'cyl') onCylTap(it, x, y);
+  else if (S.kind === 'like') onLikeTap(it, x, y);
 }
 
 /* ---------- حلقة الرسم ---------- */
@@ -715,12 +702,11 @@ if (TEST) {
       const rc = canvas.getBoundingClientRect();
       return (S && S.items ? S.items : []).map((it) => {
         const v = new THREE.Vector3(it.x, it.y + 0.5, OBJ_Z).project(camera);
-        return { id: it.id, name: it.name, ok: it.solid !== undefined ? it.solid : it.as === 'cylinder', x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height };
+        return { id: it.id, name: it.name, ok: it.right !== undefined ? it.right : it.solid !== undefined ? it.solid : it.as === 'cylinder', x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height };
       });
     },
     correct() {
       if (!S) return null;
-      if (S.kind === 'dims') return S.rounds[S.idx].ask;
       if (S.kind === 'name') return S.order[S.idx];
       if (S.kind === 'riddle') return S.order[S.idx].key;
       return null;
