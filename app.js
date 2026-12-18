@@ -119,6 +119,9 @@ function makeThing(kind) {
     }
     case 'pyramid': { const m = new THREE.Mesh(new THREE.ConeGeometry(0.66, 0.85, 4).rotateY(Math.PI / 4), mat(0xe6b85c)); m.position.y = 0.425; g.add(addEdges(m)); h = 0.85; break; }
     case 'football': { const m = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 24), mat(0xffffff, { map: footballTex })); m.position.y = 0.42; g.add(m); h = 0.84; break; }
+    case 'hat': { const m = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.95, 32), mat(0xe94b7d)); m.position.y = 0.475; const b = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), mat(0xffd23f)); b.position.y = 0.97; g.add(m, b); h = 1.05; break; }
+    case 'traffic': { const m = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.85, 32), mat(0xff7a1a)); m.position.y = 0.04 + 0.425; g.add(m, boxM(0.8, 0.08, 0.8, 0x333a44, 0.04)); h = 0.9; break; }
+    case 'tennis': { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 24), mat(0xd7e84b)); m.position.y = 0.3; g.add(m); h = 0.6; break; }
     case 'globe': { const m = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 24), mat(0xffffff, { map: globeTex })); m.position.y = 0.42; g.add(m); h = 0.84; break; }
     default: { // ورقة أو سبورة عليها شكل مرسوم، تستند إلى الجدار
       const tex = paperTex(kind);
@@ -516,40 +519,72 @@ function onRiddlePick(k, b) {
   }
 }
 
-/* ---------- الباب الخامس: أذكر أشياء على شكل أسطوانة ---------- */
+/* ---------- الباب الخامس: أشياء تشبه المجسم، ثلاث جولات ---------- */
+const POOL = [
+  { id: 'can', name: 'علبة الحفظ', f: true, as: 'cylinder' },
+  { id: 'metal', name: 'العلبة المعدنية', f: true, as: 'cylinder' },
+  { id: 'drum', name: 'الطبل', f: false, as: 'cylinder' },
+  { id: 'icecream', name: 'قمع الآيس كريم', f: false, as: 'cone' },
+  { id: 'hat', name: 'قبعة الحفلة', f: true, as: 'cone' },
+  { id: 'traffic', name: 'قمع المرور', f: false, as: 'cone' },
+  { id: 'football', name: 'كرة القدم', f: true, as: 'sphere' },
+  { id: 'globe', name: 'الكرة الأرضية', f: true, as: 'sphere' },
+  { id: 'tennis', name: 'كرة التنس', f: true, as: 'sphere' },
+  { id: 'gift', name: 'علبة الهدية', f: true, as: 'cube' },
+  { id: 'tissue', name: 'علبة المناديل', f: true, as: 'prism' },
+  { id: 'pyramid', name: 'أهرامات الجيزة', f: true, as: 'pyramid' },
+];
+const FIND_HINT = {
+  cylinder: 'ابحث عن شيء له قاعدتان دائريتان.',
+  cone: 'ابحث عن شيء له قاعدة دائرية واحدة ويضيق حتى ينتهي بنقطة.',
+  sphere: 'ابحث عن شيء مستدير من كل الجهات.',
+};
+const TIP_ROUNDS = ['cylinder', 'cone', 'sphere'];
+const indef = (k) => SOLIDS[k].name.replace(/^ال/, '');
 function stage5() {
-  const things = shuffle([
-    { id: 'can', name: 'علبة الحفظ', f: true, as: 'cylinder', obj: makeThing('can') },
-    { id: 'metal', name: 'العلبة المعدنية', f: true, as: 'cylinder', obj: makeThing('metal') },
-    { id: 'drum', name: 'الطبل', as: 'cylinder', obj: makeThing('drum') },
-    { id: 'icecream', name: 'قمع الآيس كريم', as: 'cone', obj: makeThing('icecream') },
-    { id: 'tissue', name: 'علبة المناديل', f: true, as: 'prism', obj: makeThing('tissue') },
-    { id: 'gift', name: 'علبة الهدية', f: true, as: 'cube', obj: makeThing('gift') },
-    { id: 'pyramid', name: 'أهرامات الجيزة', f: true, as: 'pyramid', obj: makeThing('pyramid') },
-    { id: 'globe', name: 'الكرة الأرضية', f: true, as: 'sphere', obj: makeThing('globe') },
-  ]);
-  const { items, rows } = buildShelves(things, true);
+  S = { kind: 'cyl', rounds: TIP_ROUNDS, idx: 0, need: 3, found: 0, items: [] };
+  addShapeRound(true);
+  const rows = Math.ceil(8 / (window.innerWidth / window.innerHeight >= 1.1 ? 4 : 3));
   finishRoom(5, (rows - 1) * CELL_H + 1.35, -0.75, 0.12, 0.22);
-  S = { kind: 'cyl', items, need: 3, found: 0 };
-  $('counter').textContent = 'وجدت: ' + num(0) + ' من ' + num(3);
-  say('على الرفوف ثمانية أشياء. المس ثلاثة أشياء على شكل أسطوانة.');
+  sayShape();
+}
+function addShapeRound(first) {
+  const target = S.rounds[S.idx];
+  for (const it of S.items) { stageG.remove(it.g); if (it.label) it.label.el.remove(); }
+  const targets = POOL.filter((q) => q.as === target);
+  const others = POOL.filter((q) => q.as !== target);
+  const fixed = others.filter((q) => ['cube', 'prism', 'pyramid'].includes(q.as));
+  const rest = shuffle(others.filter((q) => !fixed.includes(q))).slice(0, 2);
+  const things = shuffle([...targets, ...fixed, ...rest]).map((q) => Object.assign({ right: q.as === target, obj: makeThing(q.id) }, q));
+  const { items } = buildShelves(things, true, { shelf: first });
+  S.items = items; S.found = 0; S.roundDone = false; state.wrongInRound = 0;
+}
+function sayShape() {
+  const target = SOLIDS[S.rounds[S.idx]];
+  $('counter').textContent = 'جولة ' + num(S.idx + 1) + ' · وجدت: ' + num(S.found) + ' من ' + num(S.need);
+  say((S.idx === 0 ? 'على الرفوف ثمانية أشياء. ' : 'والآن مجسم آخر: ' + target.name + '. ') + 'المس ثلاثة أشياء على شكل ' + indef(S.rounds[S.idx]) + '.');
   setBtn(null); setChoices(null);
 }
 function onCylTap(it, x, y) {
-  if (it.caught) return;
-  if (it.as === 'cylinder') {
+  if (it.caught || S.roundDone) return;
+  const target = SOLIDS[S.rounds[S.idx]];
+  if (it.right) {
     it.caught = true; S.found++;
     setGlow(it.g, true); it.label.el.classList.add('found');
     sfx.good(); pop(it.name + '!', x, y);
-    $('counter').textContent = 'وجدت: ' + num(S.found) + ' من ' + num(S.need);
-    if (S.found === S.need) { say('أحسنت! ذكرتَ ثلاثة أشياء على شكل أسطوانة. وتستطيع أن تجد غيرها في بيتك وفي صفك.', 'good'); stageDone(); }
-    else say('أحسنت! ' + it.name + ' على شكل أسطوانة. ابحث عن شيء آخر.', 'good');
+    $('counter').textContent = 'جولة ' + num(S.idx + 1) + ' · وجدت: ' + num(S.found) + ' من ' + num(S.need);
+    if (S.found < S.need) { say('أحسنت! ' + it.name + ' على شكل ' + indef(S.rounds[S.idx]) + '. ابحث عن شيء آخر.', 'good'); return; }
+    S.roundDone = true;
+    const last = S.idx === S.rounds.length - 1;
+    say('أحسنت! ذكرتَ ثلاثة أشياء على شكل ' + indef(S.rounds[S.idx]) + '.' + (last ? ' وتستطيع أن تجد غيرها في بيتك وفي صفك.' : ''), 'good');
+    if (last) stageDone();
+    else setBtn('الجولة التالية: ' + SOLIDS[S.rounds[S.idx + 1]].name, () => { S.idx++; addShapeRound(false); sayShape(); });
   } else {
     wrong(); it.shake = 1;
-    pop('ليس أسطوانة', x, y, true);
-    let t = it.name + ' ' + (it.f ? 'تشبه ' : 'يشبه ') + SOLIDS[it.as].name + '، وليس الأسطوانة. ابحث عن شيء له قاعدتان دائريتان.';
+    pop('ليس ' + target.name, x, y, true);
+    let t = it.name + ' ' + (it.f ? 'تشبه ' : 'يشبه ') + SOLIDS[it.as].name + '، وليس ' + target.name + '. ' + FIND_HINT[S.rounds[S.idx]];
     if (state.wrongInRound >= 2) {
-      const r = S.items.find((q) => q.as === 'cylinder' && !q.caught);
+      const r = S.items.find((q) => q.right && !q.caught);
       if (r) { r.hintUntil = performance.now() + 3500; state.hints++; t += ' تلميح: انظر إلى الشيء الذي يومض.'; }
     }
     say(t, 'bad');
